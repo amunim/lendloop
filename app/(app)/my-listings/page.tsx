@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import Loading from "@/app/(app)/loading";
 import ToolForm from "@/components/ToolForm";
-import { Confirm, Drawer, DrawerHead, EmptyState, FindBar, Icon, PageIcon, Select, useServerPage } from "@/components/ui";
+import { Confirm, Count, Drawer, DrawerHead, EmptyState, Icon, PageHead, PageIcon, SearchBar, Select, TablePage, useServerPage } from "@/components/ui";
 import { todayUtc } from "@/convex/lib/dates";
 import { errorMessage } from "@/lib/format";
 import { STATE_OPTIONS, type Listing, type ListingState } from "./_lib/listing";
@@ -38,32 +38,28 @@ export default function MyListings() {
     try { await remove({ toolId: id }); close(); } catch (e) { setError(errorMessage(e)); }
   }
 
-  return (
-    <div className="table" style={{ "--cols": COLS } as React.CSSProperties}>
-      <div className="head">
-        <PageIcon name="list" />
-        <div><h1>My listings</h1><p>The tools you lend. {data.total !== null && <span className="count">{data.total} {filtered ? "match" : "listed"}</span>}</p></div>
-        <span className="spacer" />
-        <button className="primary" onClick={() => setOpen("new")}><Icon name="plus" />List a tool</button>
-      </div>
+  const listButton = (label: string) => <button className="primary" onClick={() => setOpen("new")}><Icon name="plus" />{label}</button>;
 
-      {!filtered && data.page.length === 0 ? (
+  return (
+    <TablePage cols={COLS}
+      head={<PageHead icon={<PageIcon name="list" />} title="My listings" note="The tools you lend." count={<Count total={data.total} filtered={filtered} noun="listed" />}>
+        <span className="spacer" />{listButton("List a tool")}
+      </PageHead>}
+      empty={!filtered && data.page.length === 0 && (
         <EmptyState icon="list" title="Your shelf is empty"
           text="List something you rarely use: a drill, a ladder, a tent. One tool is enough to start lending to the street."
           steps={[["plus", "Add a tool and its condition"], ["people", "Neighbours ask for dates"], ["check", "You approve, LendLoop tells them"]]}>
-          <button className="primary" onClick={() => setOpen("new")}><Icon name="plus" />List your first tool</button>
+          {listButton("List your first tool")}
         </EmptyState>
-      ) : <>
-        <FindBar q={q} onQ={setQ} label="Tool" placeholder="Drill, ladder, mixer…" onClear={filtered ? () => { setQ(""); setState(""); } : undefined}>
+      )}
+      search={
+        <SearchBar q={q} onQ={setQ} label="Tool" placeholder="Drill, ladder, mixer…" onClear={filtered ? () => { setQ(""); setState(""); } : undefined}>
           <label className="find__seg"><small>Status</small><Select label="Status" value={state} options={STATE_OPTIONS} onChange={setState} /></label>
-        </FindBar>
-        <div className="cols" aria-hidden="true"><span /><span>Tool</span><span>Shelf</span><span>Condition</span><span>Status</span><span>With</span><span /></div>
-        <ul className="rows">
-          {data.page.map((t) => <ListingRow key={t._id} t={t} today={today} onOpen={() => setOpen(t)} />)}
-        </ul>
-        {pager}
-      </>}
-
+        </SearchBar>
+      }
+      columns={["", "Tool", "Shelf", "Condition", "Status", "With", ""]}
+      rows={data.page.map((t) => <ListingRow key={t._id} t={t} today={today} onOpen={() => setOpen(t)} />)}
+      pager={pager}>
       <Drawer open={open !== null} onClose={close} label={tool?.name ?? "List a tool"}>
         {tool ? <ListingDetail tool={tool} today={today} error={error} onClose={close} onEdit={() => setEditing(true)} onDelete={() => setDeleting(true)} />
           : <>
@@ -81,6 +77,6 @@ export default function MyListings() {
           <div className="drawer__main"><ToolForm key={tool._id} initial={tool} onDone={() => setEditing(false)} onError={setError} /></div>
         </Drawer>
       )}
-    </div>
+    </TablePage>
   );
 }

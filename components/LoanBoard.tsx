@@ -5,9 +5,10 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import Loading from "@/app/(app)/loading";
-import { Avatar, Calendar, Drawer, DrawerHead, FindBar, Icon, LoanThread, NoteField, Select, Status, useServerPage } from "@/components/ui";
+import { Avatar, Calendar, Cell, Count, Drawer, DrawerHead, LoanStatus, NoteField, PageHead, SearchBar, Select, TablePage, TableRow, useServerPage } from "@/components/ui";
+import { LoanThread } from "./LoanThread";
 import { stamp, dayRange } from "@/lib/dates";
-import { loanState, type LoanView } from "@/lib/loans";
+import type { LoanView } from "@/lib/loans";
 
 type Side = "owner" | "borrower" | "admin";
 type State = "requested" | "approved" | "due" | "overdue" | "returned" | "declined" | "expired" | "cancelled";
@@ -36,42 +37,34 @@ export default function LoanBoard({ title, note, side, empty, error, actions, ta
   const who = (l: LoanView) => (side === "owner" ? l.borrowerName : l.ownerName);
   const filtered = !!(q || state);
 
-  return (
-    <div className="table" style={{ "--cols": COLS } as React.CSSProperties}>
-      <div className="head">{icon}<div><h1>{title}</h1><p>{note} {data.total !== null && <span className="count">{data.total} {filtered ? "match" : "in all"}</span>}</p></div>{tabs}</div>
-      {error && !open && <p className="error state">{error}</p>}
-      {!filtered && rows.length === 0 ? typeof empty === "string" ? <p className="empty">{empty}</p> : empty : <>
-        <FindBar q={q} onQ={setQ} label={side === "owner" ? "Borrower or tool" : side === "borrower" ? "Lender or tool" : "Person or tool"} placeholder="Name, drill, ladder…"
-          onClear={filtered ? () => { setQ(""); setState(""); } : undefined}>
-          <label className="find__seg"><small>Status</small><Select label="Status" value={state} options={STATES} onChange={setState} /></label>
-        </FindBar>
-        <div className="cols" aria-hidden="true"><span /><span>{side === "owner" ? "Borrower" : side === "borrower" ? "Lender" : "Lender → borrower"}</span><span>Tool</span><span>Dates</span><span>Status</span><span /></div>
-        <ul className="rows">
-          {rows.map((l) => {
-            const [label, kind] = loanState(l);
-            return (
-              <li key={l._id}>
-                <button type="button" onClick={() => setPicked(l._id)} aria-haspopup="dialog"
-                  className={`row${side === "owner" && l.status === "requested" ? " new" : ""}`}>
-                  <Avatar name={who(l)} />
-                  <span className="cell"><b>{side === "admin" ? `${l.ownerName} → ${l.borrowerName}` : who(l)}</b><small>asked {stamp(l.requestedAt)}</small></span>
-                  <span className="cell opt"><b>{l.toolName}</b>{l.toolDescription && <small>{l.toolDescription}</small>}</span>
-                  <span className="muted opt">{dayRange(l.startDate, l.endDate)}</span>
-                  <Status kind={kind}>{label}</Status>
-                  <span className="go opt"><Icon name="chevron" /></span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {pager}
-      </>}
+  const clear = () => { setQ(""); setState(""); };
+  const person = side === "owner" ? "Borrower" : side === "borrower" ? "Lender" : "Lender → borrower";
 
+  return (
+    <TablePage cols={COLS} error={open ? "" : error}
+      head={<PageHead icon={icon} title={title} note={note} count={<Count total={data.total} filtered={filtered} />}>{tabs}</PageHead>}
+      empty={!filtered && rows.length === 0 && empty}
+      search={
+        <SearchBar q={q} onQ={setQ} label={side === "admin" ? "Person or tool" : `${person} or tool`} placeholder="Name, drill, ladder…" onClear={filtered ? clear : undefined}>
+          <label className="find__seg"><small>Status</small><Select label="Status" value={state} options={STATES} onChange={setState} /></label>
+        </SearchBar>
+      }
+      columns={["", person, "Tool", "Dates", "Status", ""]}
+      rows={rows.map((l) => (
+        <TableRow key={l._id} onOpen={() => setPicked(l._id)} highlight={side === "owner" && l.status === "requested"}>
+          <Avatar name={who(l)} />
+          <Cell title={side === "admin" ? `${l.ownerName} → ${l.borrowerName}` : who(l)} sub={`asked ${stamp(l.requestedAt)}`} />
+          <Cell className="opt" title={l.toolName} sub={l.toolDescription} />
+          <span className="muted opt">{dayRange(l.startDate, l.endDate)}</span>
+          <LoanStatus loan={l} />
+        </TableRow>
+      ))}
+      pager={pager}>
       <Drawer open={!!open} onClose={() => setPicked(null)} label={open ? `${open.toolName} request` : title}>
         {/* keyed by status: once a step is taken the note box starts empty again */}
         {open && <Detail key={open._id + open.status} loan={open} side={side} error={error} onClose={() => setPicked(null)} actions={actions} />}
       </Drawer>
-    </div>
+    </TablePage>
   );
 }
 
@@ -79,7 +72,6 @@ function Detail({ loan, side, error, onClose, actions }: { loan: LoanView; side:
   const [note, setNote] = useState("");
   const acts = actions?.(loan, note);
   const hint = loan.status === "approved" ? "How did it come back? Anything to remember." : side === "borrower" ? "Why you're cancelling (optional)." : "Pick-up details, or why not.";
-  const [label, kind] = loanState(loan);
   const other = side === "owner" ? loan.borrowerName : loan.ownerName;
   const line = side === "owner" ? `Requested by ${loan.borrowerName}` : side === "borrower" ? `Lent by ${loan.ownerName}` : `${loan.ownerName} lends to ${loan.borrowerName}`;
   const events = [
@@ -87,7 +79,7 @@ function Detail({ loan, side, error, onClose, actions }: { loan: LoanView; side:
     { date: loan.endDate, title: "Due back", sub: "A reminder goes out each morning it is late" },
   ];
   return <>
-    <DrawerHead icon={<Avatar name={other} lg />} title={loan.toolName} sub={line} side={<Status kind={kind}>{label}</Status>} onClose={onClose} />
+    <DrawerHead icon={<Avatar name={other} lg />} title={loan.toolName} sub={line} side={<LoanStatus loan={loan} />} onClose={onClose} />
     <div className="drawer__main">
       {loan.toolDescription && <p className="desc muted">{loan.toolDescription}</p>}
       <LoanThread loan={loan} side={side}>

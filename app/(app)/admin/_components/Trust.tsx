@@ -1,10 +1,7 @@
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { Icon, Status } from "@/components/ui";
-
-export const TrustChip = ({ trusted }: { trusted: boolean }) =>
-  trusted ? <Status kind="accent">Trusted Lender</Status> : <Status kind="plain">Neighbour</Status>;
+import { Icon } from "@/components/ui";
 
 /** Give or take the Trusted Lender badge. Shown for a lender and for a listing's lender. */
 export function TrustCard({ userId, name, trusted, run }: { userId: Id<"users">; name: string; trusted: boolean; run: (fn: () => Promise<unknown>) => void }) {

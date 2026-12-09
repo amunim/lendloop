@@ -3,12 +3,12 @@ import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { Avatar } from "@/components/ui";
+import { Avatar, Empty } from "@/components/ui";
 import { useDemo } from "@/components/demo";
 import { dayRange, stamp } from "@/lib/dates";
 import { errorMessage } from "@/lib/format";
 import { ROWS, type Summary } from "../_lib/summary";
-import { Panel, PanelEmpty } from "./Panel";
+import { Panel } from "./Panel";
 
 /** Requests for my tools, answered in place. */
 export function WaitingPanel({ waiting, hasListings }: { waiting: Summary["waiting"]; hasListings: boolean }) {
@@ -31,8 +31,8 @@ export function WaitingPanel({ waiting, hasListings }: { waiting: Summary["waiti
       {error && <p className="error">{error}</p>}
       {waiting.length === 0 ? (
         hasListings
-          ? <PanelEmpty icon="check" text="Nothing waiting. New requests for your tools land here." />
-          : <PanelEmpty icon="check" text="Requests arrive once you list a tool." cta={{ href: "/my-listings", label: "List your first tool" }} />
+          ? <Empty icon="check" text="Nothing waiting. New requests for your tools land here." />
+          : <Empty icon="check" text="Requests arrive once you list a tool." cta={{ href: "/my-listings", label: "List your first tool" }} />
       ) : (
         <ul className="rows">
           {waiting.slice(0, ROWS).map((l) => (

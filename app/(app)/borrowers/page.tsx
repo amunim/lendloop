@@ -5,7 +5,7 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import Loading from "@/app/(app)/loading";
-import { FindBar, PageIcon, Select, useServerPage } from "@/components/ui";
+import { Count, PageHead, PageIcon, SearchBar, Select, useServerPage } from "@/components/ui";
 import { todayUtc } from "@/convex/lib/dates";
 import { history } from "./_lib/history";
 import { BorrowerList } from "./_components/BorrowerList";
@@ -34,14 +34,12 @@ export default function Borrowers() {
 
   return (
     <div className="table">
-      <div className="head">
-        <PageIcon name="people" />
-        <div><h1>Borrowers</h1><p>Everyone who has borrowed from you, and how it went. {data.total !== null && <span className="count">{data.total} {filtered ? "match" : "people"}</span>}</p></div>
-      </div>
+      <PageHead icon={<PageIcon name="people" />} title="Borrowers" note="Everyone who has borrowed from you, and how it went."
+        count={<Count total={data.total} filtered={filtered} noun="people" />} />
       {!person && !filtered ? <p className="empty">No one has borrowed from you yet.</p> : <>
-        <FindBar q={q} onQ={setQ} label="Borrower" placeholder="Name…" onClear={filtered ? clear : undefined}>
+        <SearchBar q={q} onQ={setQ} label="Borrower" placeholder="Name…" onClear={filtered ? clear : undefined}>
           <label className="find__seg"><small>Standing</small><Select label="Standing" value={standing} options={standingOptions} onChange={setStanding} /></label>
-        </FindBar>
+        </SearchBar>
         {!person ? <p className="empty">Nobody matches.</p> : (
           <div className="people">
             <BorrowerList people={people} selected={person.borrowerId} onPick={setPicked} />

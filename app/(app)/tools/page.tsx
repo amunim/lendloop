@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import Loading from "@/app/(app)/loading";
-import { CatIcon, Drawer, Icon, PageIcon, useRange, useServerPage } from "@/components/ui";
+import { CatIcon, Drawer, Icon, PageHead, PageIcon, TablePage, useRange, useServerPage } from "@/components/ui";
 import { FindBar } from "@/components/FindBar";
 import { todayUtc } from "@/convex/lib/dates";
 import { dayRange } from "@/lib/dates";
@@ -68,32 +68,24 @@ function Browse() {
   );
 
   return (
-    <div className="table" style={{ "--cols": COLS } as React.CSSProperties}>
-      <div className="head">
-        {category ? <CatIcon cat={category} /> : <PageIcon name="search" />}
-        <div>
-          <h1>{category ? CATEGORY_LABELS[category] : "Every shelf"}</h1>
-          <p>Tools your neighbours lend. <span className="count">{total ?? "Searching"} of {plural(everything, "tool")}{free ? ` free ${dayRange(free.start, free.end)}` : ""}</span></p>
+    <TablePage cols={COLS}
+      head={<>
+        <PageHead icon={category ? <CatIcon cat={category} /> : <PageIcon name="search" />} title={category ? CATEGORY_LABELS[category] : "Every shelf"}
+          note="Tools your neighbours lend." count={<span className="count">{total ?? "Searching"} of {plural(everything, "tool")}{free ? ` free ${dayRange(free.start, free.end)}` : ""}</span>} />
+        <div className="filters">
+          <FindBar q={q} setQ={setQ} shelf={category ?? ""} setShelf={setShelf} condition={condition} setCondition={setCondition} dates={dates} />
+          {filtered && <button type="button" className="link" onClick={clearAll}>Clear all</button>}
         </div>
-      </div>
-
-      <div className="filters">
-        <FindBar q={q} setQ={setQ} shelf={category ?? ""} setShelf={setShelf} condition={condition} setCondition={setCondition} dates={dates} />
-        {filtered && <button type="button" className="link" onClick={clearAll}>Clear all</button>}
-      </div>
-
-      {rows.length === 0 && data.isDone ? (
-        <p className="empty">{everything === 0 ? "No tools listed yet." : "Nothing matches. Try other dates or clear a filter."}</p>
-      ) : <>
-        <div className="cols"><span />{sortHead("name", "Tool")}{sortHead("shelf", "Shelf")}{sortHead("lender", "Lender")}<span>Condition</span><span>Status</span><span /></div>
-        <ul className="rows">{rows.map((t) => <BrowseRow key={t._id} t={t} onOpen={() => setPicked(t._id)} />)}</ul>
-        {pager}
       </>}
-
+      empty={rows.length === 0 && data.isDone && (everything === 0 ? "No tools listed yet." : "Nothing matches. Try other dates or clear a filter.")}
+      search={null}
+      columns={["", sortHead("name", "Tool"), sortHead("shelf", "Shelf"), sortHead("lender", "Lender"), "Condition", "Status", ""]}
+      rows={rows.map((t) => <BrowseRow key={t._id} t={t} onOpen={() => setPicked(t._id)} />)}
+      pager={pager}>
       <Drawer open={!!open} onClose={() => setPicked(null)} label={open?.name ?? "Tool"}>
         {open && <ToolDetail key={open._id} tool={open} dates={free} sent={sent.includes(open._id)}
           onSent={() => setSent((ids) => [...ids, open._id])} onClose={() => setPicked(null)} />}
       </Drawer>
-    </div>
+    </TablePage>
   );
 }

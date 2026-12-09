@@ -90,7 +90,7 @@ Code map:
 - `convex/lib/jwt.ts`: HS256 sign/verify (Web Crypto); `convex/http.ts`: `/automation/overdue`, `/automation/claim`, `/automation/events` (signed, scoped, fail-closed)
 - `convex/migrations.ts`: `backfill` rebuilds the derived data (counters, borrower rows, names, search text) after a schema change
 - `app/(app)/<page>/`: `page.tsx` reads the data and lays the page out; `_components/` holds the parts only that page uses, `_lib/` its logic (the dashboard summary, a borrower's history). The `_` folders are private, never routes · `proxy.ts`: Clerk route protection
-- `components/`: parts shared by several pages (`ui.tsx` primitives, `LoanBoard`, charts, forms) · `lib/`: plain helpers (`dates.ts` wording of dates, `loans.ts` loan and listing states, `format.ts`)
+- `components/ui/`: the UI kit, one file per part with no data of its own (Timeline, ActivityList, TablePage and TableRow, Facts, Person, status chips, Drawer, Select, Calendar, Pager) · `components/`: shared parts that know the app (`LoanBoard`, `LoanThread`, `ToolDrawerHead`, charts, forms) · `lib/`: plain helpers (`dates.ts` wording of dates, `loans.ts` loan and listing states, `format.ts`)
 - `n8n/*.json`: exported workflows (no secrets, no Code-node crypto or env access) · `docker-compose.yml`: n8n (+ optional tunnel)
 - `docs/DECISIONS.md`: every design decision, the trade-offs, and the alternatives
 

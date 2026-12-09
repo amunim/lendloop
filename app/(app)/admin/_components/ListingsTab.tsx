@@ -3,12 +3,11 @@ import Link from "next/link";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import Loading from "@/app/(app)/loading";
-import { Avatar, CatIcon, Confirm, DrawerHead, Icon, Status, useServerPage, type Ask } from "@/components/ui";
-import { avail } from "@/lib/loans";
+import { Avatar, CatIcon, Cell, Confirm, Count, Drawer, Facts, Icon, PageHead, PageIcon, Person, SearchBar, TablePage, TableRow, ToolStatus, TrustChip, useServerPage, type Ask } from "@/components/ui";
+import { ToolDrawerHead } from "@/components/ToolDrawerHead";
 import { CATEGORY_LABELS } from "@/lib/format";
 import { useRun } from "../_lib/useRun";
-import { AdminRow, AdminTable, Count } from "./AdminTable";
-import { TrustCard, TrustChip } from "./Trust";
+import { TrustCard } from "./Trust";
 
 const COLS = "32px minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) 150px 16px";
 
@@ -24,50 +23,52 @@ export function ListingsTab({ tabs }: { tabs: ReactNode }) {
 
   const tool = data.page.find((t) => t._id === picked);
   const close = () => setPicked(null);
-  const drawer = tool && <>
-    <DrawerHead icon={<CatIcon cat={tool.category} lg />} title={tool.name} sub={`${CATEGORY_LABELS[tool.category]} · ${tool.condition}`}
-      side={<Status kind={avail(tool)[1]}>{avail(tool)[0]}</Status>} onClose={close} />
-    <div className="drawer__main">
-      <dl className="facts">
-        <div><dt>Lender</dt><dd><Avatar name={tool.ownerName} />{tool.ownerName}</dd></div>
-        <div><dt>Trust</dt><dd><TrustChip trusted={tool.ownerTrusted} /></dd></div>
-        <div><dt>Shelf</dt><dd><CatIcon cat={tool.category} />{CATEGORY_LABELS[tool.category]}</dd></div>
-        <div><dt>Condition</dt><dd>{tool.condition}</dd></div>
-      </dl>
-      {tool.description && <p className="desc">{tool.description}</p>}
-      {error && <p className="error">{error}</p>}
-      <section className="admin-act danger-zone">
-        <div>
-          <h3>Remove this listing</h3>
-          <p className="muted">It leaves every shelf, and any open request or loan for it is cancelled and the borrower told.{" "}
-            {tool.mine ? <>It&apos;s yours: <Link className="link" href="/my-listings">edit it in My listings</Link>.</> : <>Only {tool.ownerName} can edit it.</>}</p>
-        </div>
-        <button className="primary danger" onClick={() => setAsk({
-          title: `Remove ${tool.name}?`, body: `It leaves every shelf and ${tool.ownerName}'s open requests and loans for it are cancelled.`,
-          action: "Remove listing", run: () => run(async () => { await remove({ toolId: tool._id }); close(); }),
-        })}><Icon name="trash" />Remove listing</button>
-      </section>
-      <TrustCard userId={tool.ownerId} name={tool.ownerName} trusted={tool.ownerTrusted} run={run} />
-    </div>
-  </>;
+  const askRemove = (t: NonNullable<typeof tool>) => setAsk({
+    title: `Remove ${t.name}?`, body: `It leaves every shelf and ${t.ownerName}'s open requests and loans for it are cancelled.`,
+    action: "Remove listing", run: () => run(async () => { await remove({ toolId: t._id }); close(); }),
+  });
 
-  return <>
-    <AdminTable cols={COLS} title="Listings" note={<>Every tool on every shelf. <Count total={data.total} searching={!!q} /></>} tabs={tabs}
-      columns={["", "Tool", "Shelf", "Lender", "Status", ""]} empty="No tools listed yet." isEmpty={!q && data.page.length === 0}
-      q={q} setQ={setQ} placeholder="Tool, lender or shelf…" pager={pager} error={error} drawer={drawer} drawerLabel={tool?.name ?? "Listing"} onClose={close}>
-      {data.page.map((t) => {
-        const [label, kind] = avail(t);
-        return (
-          <AdminRow key={t._id} onOpen={() => setPicked(t._id)}>
-            <CatIcon cat={t.category} />
-            <span className="cell"><b>{t.name}</b><small>{t.description}</small></span>
-            <span className="muted opt">{CATEGORY_LABELS[t.category]}</span>
-            <span className="who opt"><Avatar name={t.ownerName} /><span className="cell"><b>{t.ownerName}</b>{t.ownerTrusted && <small className="trusted"><Icon name="shield" />Trusted Lender</small>}</span></span>
-            <Status kind={kind}>{label}</Status>
-          </AdminRow>
-        );
-      })}
-    </AdminTable>
-    <Confirm ask={ask} onClose={() => setAsk(null)} />
-  </>;
+  return (
+    <TablePage cols={COLS} error={tool ? "" : error}
+      head={<PageHead icon={<PageIcon name="shield" />} title="Listings" note="Every tool on every shelf." count={<Count total={data.total} filtered={!!q} />}>{tabs}</PageHead>}
+      empty={!q && data.page.length === 0 && "No tools listed yet."}
+      search={<SearchBar q={q} onQ={setQ} placeholder="Tool, lender or shelf…" onClear={q ? () => setQ("") : undefined} />}
+      columns={["", "Tool", "Shelf", "Lender", "Status", ""]}
+      rows={data.page.map((t) => (
+        <TableRow key={t._id} onOpen={() => setPicked(t._id)}>
+          <CatIcon cat={t.category} />
+          <Cell title={t.name} sub={t.description} />
+          <span className="muted opt">{CATEGORY_LABELS[t.category]}</span>
+          <Person className="who opt" name={t.ownerName} trusted={t.ownerTrusted} />
+          <ToolStatus tool={t} />
+        </TableRow>
+      ))}
+      pager={pager}>
+      <Drawer open={!!tool} onClose={close} label={tool?.name ?? "Listing"}>
+        {tool && <>
+          <ToolDrawerHead tool={tool} onClose={close} />
+          <div className="drawer__main">
+            <Facts items={[
+              ["Lender", <><Avatar name={tool.ownerName} />{tool.ownerName}</>],
+              ["Trust", <TrustChip key="t" trusted={tool.ownerTrusted} />],
+              ["Shelf", <><CatIcon cat={tool.category} />{CATEGORY_LABELS[tool.category]}</>],
+              ["Condition", tool.condition],
+            ]} />
+            {tool.description && <p className="desc">{tool.description}</p>}
+            {error && <p className="error">{error}</p>}
+            <section className="admin-act danger-zone">
+              <div>
+                <h3>Remove this listing</h3>
+                <p className="muted">It leaves every shelf, and any open request or loan for it is cancelled and the borrower told.{" "}
+                  {tool.mine ? <>It&apos;s yours: <Link className="link" href="/my-listings">edit it in My listings</Link>.</> : <>Only {tool.ownerName} can edit it.</>}</p>
+              </div>
+              <button className="primary danger" onClick={() => askRemove(tool)}><Icon name="trash" />Remove listing</button>
+            </section>
+            <TrustCard userId={tool.ownerId} name={tool.ownerName} trusted={tool.ownerTrusted} run={run} />
+          </div>
+        </>}
+      </Drawer>
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
+    </TablePage>
+  );
 }

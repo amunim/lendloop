@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { Key, ToolCalendar } from "@/components/charts";
-import { Avatar, Icon, Status } from "@/components/ui";
-import { trust } from "@/convex/lib/standing";
+import { Avatar, Section, Status, Timeline, type IconName, type TimelineTone } from "@/components/ui";
+import { trust, type OutcomeKind } from "@/convex/lib/standing";
 import { dayRange, shortDate, stamp } from "@/lib/dates";
 import { plural } from "@/lib/format";
 import { tallyRows, type Borrower, type HistoryRow } from "../_lib/history";
@@ -35,9 +34,9 @@ export function BorrowerDetail({ person, rows }: { person: Borrower; rows: Histo
       </div>
       {standing.pct !== undefined && <OnTimeMeter person={person} pct={standing.pct} />}
 
-      <section><h3>By tool</h3><ByTool rows={rows} /></section>
-      <section><h3>Calendar</h3><ToolCalendar key={person.borrowerId} loans={rows.map((r) => r.loan)} person /></section>
-      <section><h3>Timeline</h3><Timeline rows={rows} /></section>
+      <Section title="By tool"><ByTool rows={rows} /></Section>
+      <Section title="Calendar"><ToolCalendar key={person.borrowerId} loans={rows.map((r) => r.loan)} person /></Section>
+      <Section title="Timeline"><History rows={rows} /></Section>
     </section>
   );
 }
@@ -79,23 +78,21 @@ function ByTool({ rows }: { rows: HistoryRow[] }) {
   );
 }
 
-function Timeline({ rows }: { rows: HistoryRow[] }) {
-  return (
-    <ol className="timeline">
-      {rows.map(({ loan, outcome }) => (
-        <li key={loan._id}>
-          <Link href={`/incoming?loan=${loan._id}`}>
-            <span className={`timeline__dot ${outcome.k}`} aria-hidden="true" />
-            <span className="cell">
-              <b>{loan.toolName}</b>
-              <small>{dayRange(loan.startDate, loan.endDate)} · asked {stamp(loan.requestedAt)}{loan.returnedAt ? ` · back ${stamp(loan.returnedAt)}` : ""}</small>
-              {loan.steps.filter((s) => s.note).map((s, i) => <small key={i} className="timeline__note">“{s.note}” · {stamp(s.at)}</small>)}
-            </span>
-            <span className={`timeline__o ${outcome.k}`}>{outcome.text}</span>
-            <Icon name="chevron" />
-          </Link>
-        </li>
-      ))}
-    </ol>
-  );
+// How each loan went, as a dot on the shared timeline: its colour and icon.
+const OUTCOME: Record<OutcomeKind, { tone: TimelineTone; icon: IconName }> = {
+  early: { tone: "on", icon: "check" }, "on-time": { tone: "on", icon: "check" }, out: { tone: "on", icon: "out" },
+  late: { tone: "bad", icon: "alert" }, overdue: { tone: "bad", icon: "alert" },
+  booked: { tone: "hl", icon: "clock" }, asked: { tone: "hl", icon: "inbox" },
+};
+
+function History({ rows }: { rows: HistoryRow[] }) {
+  return <Timeline label="Loans, newest first" items={rows.map(({ loan, outcome }) => ({
+    key: loan._id,
+    ...OUTCOME[outcome.k],
+    title: <b>{loan.toolName}</b>,
+    meta: <>{dayRange(loan.startDate, loan.endDate)} · asked {stamp(loan.requestedAt)}{loan.returnedAt ? ` · back ${stamp(loan.returnedAt)}` : ""}</>,
+    extra: loan.steps.filter((s) => s.note).map((s, i) => <small key={i} className="journey__note">“{s.note}” · {stamp(s.at)}</small>),
+    aside: <span className={`journey__o ${outcome.k}`}>{outcome.text}</span>,
+    href: `/incoming?loan=${loan._id}`,
+  }))} />;
 }
