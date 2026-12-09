@@ -17,3 +17,5 @@ export const CATEGORY_LABELS: Record<string, string> = {
 export const CONDITIONS = ["new", "good", "fair", "worn"] as const;
 export const CATEGORIES = Object.keys(CATEGORY_LABELS);
 
+/** "1 day", "3 days". */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

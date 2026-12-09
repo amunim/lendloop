@@ -3,15 +3,10 @@
 // The landing page's window pieces (public/index.html), as app components.
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { todayUtc } from "@/convex/lib/dates";
+import { MONTHS, age, dayRange, parseDay, shortDate, stamp } from "@/lib/dates";
+import { overlapsAny, type LoanView, type Range } from "@/lib/loans";
 import { useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
-
-export type LoanView = {
-  _id: string; toolId?: string; borrowerId?: string; returnedAt?: number; toolName: string; startDate: string; endDate: string; status: string; requestedAt: number;
-  ownerName: string; borrowerName: string; toolDescription?: string;
-  steps?: { status: string; at: number; note?: string }[];
-  activity: { kind: string; status: string; detail?: string; at: number }[];
-};
 
 const PATHS: Record<string, ReactNode> = {
   inbox: <><path d="M2.5 9h3l1 1.5h3l1-1.5h3" /><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z" /></>,
@@ -43,6 +38,8 @@ const PATHS: Record<string, ReactNode> = {
 };
 /** The page's own icon, in its tinted tile: the same icon as its sidebar link. */
 export const PageIcon = ({ name }: { name: keyof typeof PATHS }) => <span className="cat" data-page={name} aria-hidden="true"><Icon name={name} /></span>;
+
+export type IconName = keyof typeof PATHS;
 
 export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
   <svg className="ic" viewBox="0 0 16 16" aria-hidden="true">{PATHS[name]}</svg>
@@ -177,70 +174,21 @@ export function EmptyState({ icon, title, text, steps, children }: {
     </div>
   );
 }
-/** "9 Dec, 14:32" in the viewer's time zone: when something happened, on every timeline and log. */
-export const stamp = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const When = ({ at }: { at: number }) => (
   <time dateTime={new Date(at).toISOString()} title={`${age(at)} ago`} suppressHydrationWarning>{stamp(at)}</time>
 );
-export const when = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 const tone = (name: string) => ([...name].reduce((h, c) => h + c.charCodeAt(0), 0) % 5) + 1;
 export const Avatar = ({ name, lg }: { name: string; lg?: boolean }) => (
   <span className={`av${lg ? " lg" : ""}`} data-tone={tone(name)} aria-hidden="true">{initials(name)}</span>
 );
 
-
-// Overdue is not stored: an approved loan whose end date is before today (UTC), as on the server.
-export function loanState(l: Pick<LoanView, "status" | "endDate">): [string, string] {
-  if (l.status === "approved") {
-    const today = todayUtc();
-    if (l.endDate < today) return ["Overdue", "bad"];
-    if (l.endDate === today) return ["Due today", "you"];
-    return ["Approved", "accent"];
-  }
-  return ({
-    requested: ["Requested", "hl"], returned: ["Returned", "done"],
-    declined: ["Declined", "bad"], cancelled: ["Cancelled", "done"], expired: ["Expired", "done"],
-  } as Record<string, [string, string]>)[l.status] ?? [l.status, ""];
-}
 export const Status = ({ children, kind = "" }: { children: ReactNode; kind?: string }) => (
   <span className={`st ${kind}`}>{children}</span>
 );
 
-export function age(ms: number) {
-  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
-  if (m < 60) return `${m}m`;
-  if (m < 60 * 24) return `${Math.round(m / 60)}h`;
-  if (m < 60 * 24 * 14) return `${Math.round(m / 1440)}d`;
-  return `${Math.round(m / 10080)}w`;
-}
-
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const parse = (iso: string) => new Date(iso + "T00:00:00Z");
-export const shortDate = (iso: string) => { const d = parse(iso); return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
-export const dayRange = (a: string, b: string) => {
-  const x = parse(a), y = parse(b);
-  if (a === b) return `${x.getUTCDate()} ${MON[x.getUTCMonth()]}`;
-  return x.getUTCMonth() === y.getUTCMonth() ? `${x.getUTCDate()}–${y.getUTCDate()} ${MON[y.getUTCMonth()]}` : `${x.getUTCDate()} ${MON[x.getUTCMonth()]}–${y.getUTCDate()} ${MON[y.getUTCMonth()]}`;
-};
-
 // The landing calendar: the month of the loan's start, the range in ink, today dotted, its dates as rows.
 // With onPick its days are buttons (none before min) and arrows page through the months.
-/** One wording for a listing's availability, on every page: what it is doing now, with its dates. */
-export function avail(t: { availability: string; booked?: { start: string; end: string }[] }): [string, string] {
-  const today = todayUtc();
-  const out = t.booked?.find((r) => r.start <= today);
-  const next = t.booked?.find((r) => r.start > today);
-  if (t.availability === "on_loan") return out && out.end < today ? ["Overdue", "bad"] : [out ? `Out until ${dayRange(out.end, out.end)}` : "On loan", "you"];
-  if (t.availability === "reserved") return [next ? `Booked ${dayRange(next.start, next.end)}` : "Booked", "hl"];
-  return ["On the shelf", "accent"];
-}
-
-export type Range = { start: string; end: string };
-export const overlapsAny = (a: string, b: string, ranges: Range[]) => ranges.some((r) => a <= r.end && r.start <= b);
-
 /** Picking a date range by clicking: first click sets the start, the next sets the end. A pick over taken days starts again. */
 export function useRange(initial: Range | null, taken: Range[] = []) {
   const [range, setRange] = useState<Range | null>(initial);
@@ -265,7 +213,7 @@ export function Calendar({ start, end: picked, events, onPick, min, taken = [], 
   const [hover, setHover] = useState<string | null>(null);
   const end = pending && hover && hover > start && !overlapsAny(start, hover, taken) ? hover : picked;
   const [view, setView] = useState((start || todayUtc()).slice(0, 7)); // start is "" while nothing is picked
-  const s = parse((onPick ? view : start.slice(0, 7)) + "-01");
+  const s = parseDay((onPick ? view : start.slice(0, 7)) + "-01");
   const y0 = s.getUTCFullYear(), m0 = s.getUTCMonth();
   const today = todayUtc();
   const step = (n: number) => setView(new Date(Date.UTC(y0, m0 + n, 1)).toISOString().slice(0, 7));
@@ -303,14 +251,14 @@ export function Calendar({ start, end: picked, events, onPick, min, taken = [], 
   );
   };
   return (
-    <div className={`cal${months > 1 ? " cal--multi" : ""}`} role={onPick ? "group" : "img"} aria-label={`${MON[m0]} ${y0} calendar, ${start} to ${end} selected`}>
+    <div className={`cal${months > 1 ? " cal--multi" : ""}`} role={onPick ? "group" : "img"} aria-label={`${MONTHS[m0]} ${y0} calendar, ${start} to ${end} selected`}>
       {months > 1 ? <div className="cal__months">{Array.from({ length: months }, (_, k) => month(k))}</div> : month(0)}
       {taken.length > 0 && <p className="cal__key"><i />Already lent out</p>}
       {events.length > 0 && (
         <div className="cal__events">
-          {events.map((e) => { const d = parse(e.date); return (
+          {events.map((e) => { const d = parseDay(e.date); return (
             <div className="cal__ev" key={e.date + e.title}>
-              <span className="cal__date"><b>{d.getUTCDate()}</b><i>{MON[d.getUTCMonth()]}</i></span>
+              <span className="cal__date"><b>{d.getUTCDate()}</b><i>{MONTHS[d.getUTCMonth()]}</i></span>
               <span><span className="t">{e.title}</span><br /><span className="s">{e.sub}</span></span>
             </div>
           ); })}

@@ -7,7 +7,9 @@ import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { todayUtc } from "@/convex/lib/dates";
-import { Avatar, Icon, age, dayRange, stamp, shortDate, useDismiss, type LoanView } from "@/components/ui";
+import { Avatar, Icon, useDismiss } from "@/components/ui";
+import { age, dayRange, stamp, shortDate } from "@/lib/dates";
+import { type LoanView } from "@/lib/loans";
 
 type Kind = "out" | "late" | "booked" | "asked" | "back";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

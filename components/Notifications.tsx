@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
-import { Icon, When, age, dayRange, shortDate } from "@/components/ui";
+import { Icon, When } from "@/components/ui";
+import { age, dayRange, shortDate } from "@/lib/dates";
 
 export type Feed = FunctionReturnType<typeof api.automation.feed>;
 type Item = Feed["items"][number];

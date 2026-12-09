@@ -2,7 +2,8 @@
 
 // The find bar: tool, shelf, condition and dates in one strip. Browse and the landing page both use it.
 import { useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
-import { CatIcon, PageIcon, Calendar, Icon, Select, dayRange, useDismiss } from "@/components/ui";
+import { CatIcon, PageIcon, Calendar, Icon, Select, useDismiss } from "@/components/ui";
+import { dayRange } from "@/lib/dates";
 import { CATEGORIES, CATEGORY_LABELS, CONDITIONS } from "@/lib/format";
 import { todayUtc } from "@/convex/lib/dates";
 

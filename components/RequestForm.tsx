@@ -6,7 +6,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/format";
 import { todayUtc } from "@/convex/lib/dates";
-import { Calendar, NoteField, dayRange, overlapsAny, useRange } from "@/components/ui";
+import { Calendar, NoteField, useRange } from "@/components/ui";
+import { dayRange } from "@/lib/dates";
+import { overlapsAny } from "@/lib/loans";
 
 export default function RequestForm({ toolId, toolName, lender, dates, onDone }: { toolId: Id<"tools">; toolName: string; lender: string; dates?: { start: string; end: string }; onDone: () => void }) {
   const request = useMutation(api.loans.request);

@@ -5,7 +5,9 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import Loading from "@/app/(app)/loading";
-import { Avatar, Calendar, Drawer, DrawerHead, FindBar, Icon, LoanThread, NoteField, Select, Status, stamp, dayRange, loanState, useServerPage, type LoanView } from "@/components/ui";
+import { Avatar, Calendar, Drawer, DrawerHead, FindBar, Icon, LoanThread, NoteField, Select, Status, useServerPage } from "@/components/ui";
+import { stamp, dayRange } from "@/lib/dates";
+import { loanState, type LoanView } from "@/lib/loans";
 
 type Side = "owner" | "borrower" | "admin";
 type State = "requested" | "approved" | "due" | "overdue" | "returned" | "declined" | "expired" | "cancelled";
