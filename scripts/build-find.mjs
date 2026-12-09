@@ -8,7 +8,7 @@ await build({
   entryPoints: ["components/LandingFind.tsx"],
   outfile: "public/assets/find.js",
   bundle: true, minify: true, format: "esm", jsx: "automatic", target: "es2020",
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, // next/link reads process.env.__NEXT_*
   logLevel: "warning",
 });
 
