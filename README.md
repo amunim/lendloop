@@ -80,19 +80,141 @@ Also: notifications panel, real-time updates everywhere (Convex subscriptions), 
 
 ## Architecture
 
+```mermaid
+flowchart TB
+  Browser["Browser<br/>Next.js 16 UI · Clerk session"]
+  Vercel["Vercel<br/>Next.js app · static landing · cached public search"]
+  Clerk["Clerk<br/>sign-in · JWT template convex"]
+
+  subgraph Convex["Convex · backend"]
+    Fns["Queries and mutations<br/>tools · loans · borrowers · users · admin"]
+    Guard["Guards in lib/auth.ts<br/>roles · ownership · rate limits"]
+    Sched["Scheduler and crons<br/>notify.dispatch · expire · availability"]
+    HTTP["HTTP endpoints<br/>/automation/overdue · claim · events"]
+    DB[("Database<br/>6 tables · indexes · search")]
+  end
+
+  subgraph N8N["n8n · automation"]
+    WF1["WF1 Loan notifications<br/>verify JWT · claim · notify"]
+    WF2["WF2 Overdue reminders<br/>daily 09:00 UTC"]
+    WF3["WF3 Error handler"]
+  end
+
+  Browser --> Vercel
+  Browser -->|JWT| Clerk
+  Browser -->|"live queries + mutations (JWT)"| Fns
+  Fns --- Guard
+  Fns --> DB
+  Fns -->|same transaction| Sched
+  Sched -->|"signed webhook · retries 5s→40s"| WF1
+  WF1 -->|signed claim + event| HTTP
+  WF2 -->|"signed: overdue page, claim, event"| HTTP
+  WF3 -->|workflow_error| HTTP
+  HTTP --> DB
 ```
-Browser ──Clerk JWT──▶ Convex (queries/mutations enforce roles & ownership)
-                          │  status change (same transaction) schedules ▼
-                          │  notify.dispatch (action): signs body, POSTs to n8n, retries w/ backoff
-                          ▼
-   n8n workflow 1 ◀── HS256 JWT (secret A) ── JWT node verifies signature, algorithm, expiry
-        │  POST /automation/claim (JWT, secret B) → only the winner of the claim sends
-        │  notify (mock log) → POST /automation/events (JWT, secret B, same idempotency key)
-        ▼
-   Convex automationEvents  ◀──────── n8n workflow 2 (daily 09:00): GET /automation/overdue?cursor=… (50 a page,
-                                       at most 40 pages a run) → claim each reminder → remind → write back
-                                       n8n workflow 3: error trigger → POST /automation/events (workflow_error)
+
+| Component | Responsibility |
+| :--- | :--- |
+| **Next.js (Vercel)** | UI only. Pages subscribe to Convex queries, so every screen updates live. The landing page is static, and its search calls one cached route that returns tool names and categories, nothing else. |
+| **Clerk** | Sign-in. Its `convex` JWT template carries the user's identity and verified email to Convex. |
+| **Convex functions** | Own every rule: roles, ownership, date checks, overlap at request and again at approval, rate limits. Each mutation is one transaction. |
+| **Scheduler** | A status change schedules `notify.dispatch` in the same transaction, so a rolled-back change sends nothing. It retries 4 times with backoff, then records `delivery_failed` for admins. Daily crons expire unanswered requests and refresh tool availability. |
+| **HTTP endpoints** | The only way n8n reaches Convex. Each request is a short-lived HS256 JWT, fails closed, and is scoped to what that workflow may do. |
+| **n8n** | Verifies Convex's signature, claims the event so only one run sends it, sends the (mock) message and writes the result back under the same idempotency key. WF3 reports any failed run. |
+
+## Lending lifecycle
+
+```mermaid
+flowchart TD
+  Listed["Tool listed"]
+  Requested["Requested<br/>dates checked: free, ≤ 30 days, not in the past"]
+  Approved["Approved<br/>overlap checked again"]
+  Overdue["Overdue<br/>past endDate · derived, not stored"]
+  Returned["Returned"]
+  Declined["Declined"]
+  Cancelled["Cancelled"]
+  Expired["Expired"]
+  Notify["Signed notification<br/>to the other person"]
+  Remind["Daily reminder<br/>once a day per loan"]
+
+  Listed -->|borrower asks| Requested
+  Requested -->|owner approves| Approved
+  Requested -->|owner declines| Declined
+  Requested -->|borrower cancels · listing deleted| Cancelled
+  Requested -->|unanswered by pick-up day| Expired
+  Approved -->|owner marks returned| Returned
+  Approved -->|past end date| Overdue
+  Overdue -->|owner marks returned| Returned
+  Approved -->|admin removes listing| Cancelled
+  Returned -->|back on the shelf| Listed
+  Requested -.-> Notify
+  Approved -.-> Notify
+  Overdue -.-> Remind
 ```
+
+| Entity | States | Notes |
+| :--- | :--- | :--- |
+| **Loan** | `requested` · `approved` · `returned` · `declined` · `cancelled` · `expired` | Each change appends a step: status, time and an optional note both sides see. An admin can move any open loan; the step says so. |
+| **Tool** | `available` · `reserved` · `on_loan` | Derived from its approved bookings and kept in step by the mutations and a daily cron, so lists never read loans per tool. |
+| **Automation event** | `pending` · `sent` · `failed` | One per idempotency key. A pending claim older than the lease may be taken again, so a crashed run doesn't lose the message. |
+
+- **Only the owner answers and closes a loan; only the borrower cancels their request.** Admins override, and it is recorded as theirs.
+- **Overdue is computed** from `endDate` (UTC), never stored, so it can't drift.
+- **Loans keep snapshots** of the tool name, description and both first names, so history survives a deleted listing.
+
+## Data model
+
+```mermaid
+erDiagram
+  USERS ||--o{ TOOLS : owns
+  USERS ||--o{ LOANS : "lends (ownerId)"
+  USERS ||--o{ LOANS : "borrows (borrowerId)"
+  TOOLS ||--o{ LOANS : "booked as"
+  LOANS ||--o{ AUTOMATION_EVENTS : "notified / reminded"
+  USERS ||--o{ TIES : "owner side"
+  USERS ||--o{ TIES : "borrower side"
+  USERS {
+    string tokenIdentifier "Clerk issuer|subject"
+    string role "user | admin"
+    boolean trustedLender
+  }
+  TOOLS {
+    id ownerId
+    string category
+    string condition
+    string status "available | reserved | on_loan"
+    array booked "approved date ranges"
+  }
+  LOANS {
+    id toolId
+    id ownerId
+    id borrowerId
+    string startDate "YYYY-MM-DD"
+    string endDate "inclusive"
+    string status
+    array steps "status, at, note"
+  }
+  TIES {
+    id ownerId
+    id borrowerId
+    string note "owner's private note"
+    string standing "Reliable, Often late, New"
+  }
+  AUTOMATION_EVENTS {
+    string idempotencyKey
+    string kind "notification | reminder | delivery_failed | workflow_error"
+    string status "pending | sent | failed"
+  }
+```
+
+| Table | Purpose |
+| :--- | :--- |
+| `users` | One row per Clerk user, keyed by `tokenIdentifier`. `role` comes only from `ADMIN_EMAILS` with a verified email; `trustedLender` only from an admin. |
+| `tools` | A listing. `booked` and `status` mirror its approved loans so Browse and the calendar need no extra reads. |
+| `loans` | A request for a date range and its whole history (`steps`). `ownerId` is copied from the tool, so Incoming is one index lookup. |
+| `ties` | One row per owner–borrower pair: loans, on-time and late counts, the owner's private note. Feeds Borrowers. |
+| `counters` | Exact totals for every list and filter, kept in the same transaction as the write, so counts never scan. Not drawn: it relates to nothing. |
+| `automationEvents` | What n8n did for a loan, unique per `idempotencyKey`, so a retry can't record or send twice. |
 
 ### Project structure
 
