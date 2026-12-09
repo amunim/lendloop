@@ -1,0 +1,438 @@
+{
+  "name": "LendLoop - Loan notifications",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-event",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "lendloop-loan-event"
+    },
+    {
+      "id": "n2",
+      "name": "Verify token",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "operation": "verify",
+        "token": "={{ $json.body.token }}",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "lendloopJwtVerify",
+          "name": "LendLoop: verify from Convex"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "n3",
+      "name": "Sign claim",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify({ aud: 'lendloop-convex', scope: 'claim', idempotencyKey: 'notif:' + $json.payload.jti, kind: 'notification', loanId: $json.payload.loanId, exp: Math.floor(Date.now() / 1000) + 300 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "lendloopJwtSign",
+          "name": "LendLoop: sign for Convex"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Claim in Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DEPLOYMENT.convex.site/automation/claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Ours to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Already sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.status === 'sent' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Notify (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Mock channel: logs the message instead of sending real email/Slack. Swap for Send Email / Slack in production.\n// Runs only after this execution won the claim on the event's idempotency key, so a redelivery never sends twice.\nconst p = $('Verify token').first().json.payload;\nconst t = p.toolName, who = p.counterpartFirstName;\nconst dates = `${p.startDate} to ${p.endDate}`;\nconst copy = {\n  'loan.requested': [`New request for your ${t}`, `${who} would like to borrow your ${t} (${dates}). Open LendLoop to approve or decline.`],\n  'loan.approved':  [`Approved: ${t}`, `${who} approved your request for the ${t} (${dates}).`],\n  'loan.declined':  [`Declined: ${t}`, `${who} can't lend the ${t} for ${dates}.`],\n  'loan.returned':  [`Returned: ${t}`, `${who} marked the ${t} as returned. Thanks for borrowing!`],\n  'loan.expired':   [`Expired: ${t}`, `${who} didn't answer your request for the ${t} (${dates}) in time. Try another date or another lender.`],\n  'loan.cancelled': [`Cancelled: ${t}`, `The request for the ${t} (${dates}) was cancelled.`],\n};\nconst [subject, text] = copy[p.event] || [`Update: ${t}`, `Your loan of ${t} changed.`];\nconsole.log('[LendLoop mock notification]', JSON.stringify({ to: p.recipient.email, name: p.recipient.firstName, subject, text }));\nreturn [{ json: { jti: p.jti, loanId: p.loanId } }];"
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify({ aud: 'lendloop-convex', scope: 'event', idempotencyKey: 'notif:' + $json.jti, loanId: $json.loanId, kind: 'notification', status: 'sent', detail: 'delivered via mock log', exp: Math.floor(Date.now() / 1000) + 300 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "lendloopJwtSign",
+          "name": "LendLoop: sign for Convex"
+        }
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Write back: sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DEPLOYMENT.convex.site/automation/events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "n11",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Respond 200 (sent before)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, duplicate: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "n13",
+      "name": "Respond 409 (in flight)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'being sent by another execution' }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'invalid token' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Respond 502",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'write-back failed' }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify token": {
+      "main": [
+        [
+          {
+            "node": "Sign claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign claim": {
+      "main": [
+        [
+          {
+            "node": "Claim in Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim in Convex": {
+      "main": [
+        [
+          {
+            "node": "Ours to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ours to send?": {
+      "main": [
+        [
+          {
+            "node": "Notify (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already sent?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (sent before)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 409 (in flight)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify (mock)": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "Write back: sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write back: sent": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,116 @@
+{
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "n2",
+      "name": "Summarise error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Turns an n8n error execution into a compact record (no payload data).\nconst e = $input.first().json;\nreturn [{ json: {\n  executionId: String(e.execution?.id),\n  detail: `${e.workflow?.name} / ${e.execution?.lastNodeExecuted}: ${String(e.execution?.error?.message || 'unknown error').slice(0, 300)}`,\n} }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Sign report",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify({ aud: 'lendloop-convex', scope: 'event', idempotencyKey: 'error:' + $json.executionId, kind: 'workflow_error', status: 'failed', detail: $json.detail, exp: Math.floor(Date.now() / 1000) + 300 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "jwtAuth": {
+          "id": "lendloopJwtSign",
+          "name": "LendLoop: sign for Convex"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Report to LendLoop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-DEPLOYMENT.convex.site/automation/events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Summarise error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarise error": {
+      "main": [
+        [
+          {
+            "node": "Sign report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign report": {
+      "main": [
+        [
+          {
+            "node": "Report to LendLoop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

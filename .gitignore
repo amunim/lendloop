@@ -1,0 +1,20 @@
+node_modules
+.next
+.env
+.env.local
+.env.*.local
+n8n/.env
+.convex
+.clerk
+*.tsbuildinfo
+next-env.d.ts
+
+CLAUDE.local.md
+AGENTS.md
+.taste-skill
+
+.vercel
+
+# built by scripts/build-find.mjs
+/public/assets/find.js
+/public/assets/find.css

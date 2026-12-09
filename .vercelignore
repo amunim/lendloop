@@ -1,0 +1,10 @@
+.env*
+!.env.example
+CLAUDE.local.md
+AGENTS.md
+.claude
+.clerk
+.convex
+.taste-skill
+node_modules
+.next
