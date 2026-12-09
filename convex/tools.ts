@@ -3,7 +3,7 @@ import { paginationOptsValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { firstName, getViewer, requireAdmin, requireViewer } from "./lib/auth";
+import { firstName, getViewer, requireAdmin, requireToolOwner, requireToolOwnerOrAdmin, requireViewer } from "./lib/auth";
 import { limit } from "./lib/limits";
 import { bump, count } from "./lib/counters";
 import { setLoanStatus } from "./lib/writes";
@@ -237,13 +237,8 @@ export const update = mutation({
     description: v.string(),
   },
   handler: async (ctx, { toolId, ...args }) => {
-    const viewer = await requireViewer(ctx);
+    const { viewer, tool } = await requireToolOwner(ctx, toolId, "You can only edit your own listings.");
     await limit(ctx, "listing", viewer._id);
-    const tool = await ctx.db.get(toolId);
-    if (!tool) throw new ConvexError("Listing not found.");
-    // Edit is owner-only, even for admins (admins moderate, they don't edit).
-    if (tool.ownerId !== viewer._id)
-      throw new ConvexError("You can only edit your own listings.");
     const { name, description } = clean(args);
     if (args.category !== tool.category) {
       await bump(ctx, `tools:cat:${tool.category}`, -1);
@@ -267,14 +262,10 @@ export const update = mutation({
 export const remove = mutation({
   args: { toolId: v.id("tools") },
   handler: async (ctx, { toolId }) => {
-    const viewer = await requireViewer(ctx);
+    const { viewer, tool } = await requireToolOwnerOrAdmin(ctx, toolId, "You can only delete your own listings.");
     await limit(ctx, "listing", viewer._id);
-    const tool = await ctx.db.get(toolId);
-    if (!tool) throw new ConvexError("Listing not found.");
     const isOwner = tool.ownerId === viewer._id;
     const isAdmin = viewer.role === "admin";
-    if (!isOwner && !isAdmin)
-      throw new ConvexError("You can only delete your own listings.");
 
     const open = (
       await Promise.all(OPEN_STATUSES.map((s) => toolLoans(ctx, toolId, s)))

@@ -3,7 +3,7 @@ import { paginationOptsValidator } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { firstName, getViewer, requireAdmin, requireViewer } from "./lib/auth";
+import { firstName, getViewer, requireAdmin, requireLoanBorrower, requireLoanLender, requireViewer } from "./lib/auth";
 import { limit } from "./lib/limits";
 import type { LoanStatus } from "./lib/constants";
 import { rangesOverlap, todayUtc, validateRange } from "./lib/dates";
@@ -119,12 +119,8 @@ const TRANSITIONS = {
 
 async function transition(ctx: MutationCtx, loanId: Id<"loans">, action: keyof typeof TRANSITIONS, note?: string) {
   const t = TRANSITIONS[action];
-  const viewer = await requireViewer(ctx);
+  const { viewer, loan } = await (t.by === "owner" ? requireLoanLender : requireLoanBorrower)(ctx, loanId, t.notActor);
   await limit(ctx, "answer", viewer._id);
-  const loan = await ctx.db.get(loanId);
-  if (!loan) throw new ConvexError("Loan not found.");
-  if ((t.by === "owner" ? loan.ownerId : loan.borrowerId) !== viewer._id)
-    throw new ConvexError(t.notActor);
   if (loan.status !== t.from) throw new ConvexError(t.notFrom);
   if (action === "approve")
     await assertNoApprovedOverlap(ctx, loan.toolId, loan.startDate, loan.endDate, loan._id);

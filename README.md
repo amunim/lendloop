@@ -22,8 +22,22 @@ A neighbourhood tool-lending app. Neighbours list the tools in their shed, ask t
 | Role | Can |
 |---|---|
 | User | Create, edit and delete **only their own** listings · request to borrow (never their own tool) · approve, decline and mark returned **only on their own tools** · cancel **only their own** requests · keep a private note per borrower |
+| Admin | Everything a user can · see every loan, lender and listing · remove any listing (its open loans are cancelled) · approve, decline, return or cancel any open loan, recorded as "by an admin" · mark a lender Trusted Lender · see automation failures. Admins **can't edit** other people's listings |
 
-Every mutation starts with `requireViewer` / `requireAdmin` and checks ownership per document; hiding a button is only cosmetics, a direct call is refused.
+Every check runs inside Convex functions, through the guards in `convex/lib/auth.ts`. Hiding a button is only cosmetics; a direct call is refused.
+
+| Guard | Allows | Used by |
+|---|---|---|
+| `requireViewer` | Any signed-in user with a `users` row | every private query and mutation |
+| `requireAdmin` | Admins only | admin lists, `loans.override`, `users.setTrustedLender` |
+| `requireToolOwner` | The listing's owner, not admins | `tools.update` |
+| `requireToolOwnerOrAdmin` | The owner or an admin | `tools.remove` |
+| `requireLoanLender` | The owner of the borrowed tool | `loans.decide`, `loans.markReturned` |
+| `requireLoanBorrower` | The borrower | `loans.cancel` |
+
+- The caller comes only from `ctx.auth.getUserIdentity()` (Clerk's `convex` JWT), matched on `tokenIdentifier`. No function takes a user id as proof of who is calling.
+- `role` and `trustedLender` are never self-assigned: admin comes only from `ADMIN_EMAILS` with a **verified** email, Trusted Lender only from an admin.
+- Each guard loads the document and returns it with the viewer, so the check and the write use the same row in one transaction.
 
 ## How it works for a person
 
@@ -80,19 +94,49 @@ Browser ──Clerk JWT──▶ Convex (queries/mutations enforce roles & owner
                                        n8n workflow 3: error trigger → POST /automation/events (workflow_error)
 ```
 
-Code map:
+### Project structure
 
-- `convex/schema.ts`: users, tools, loans, ties (one row per owner-borrower pair), counters (exact totals), automationEvents
-- `convex/lib/auth.ts`: `requireViewer` / `requireAdmin`, used by **every** mutation and private query
-- `convex/tools.ts`, `convex/loans.ts`, `convex/users.ts`: domain functions with RBAC
-- `convex/lib/writes.ts`: every loan insert and status change, keeping counters, borrower rows and the step log in the same transaction
-- `convex/notify.ts`: signed webhook + retries; `convex/automation.ts`: payload builder, paged overdue query, `claim` and idempotent `recordEvent`
-- `convex/lib/jwt.ts`: HS256 sign/verify (Web Crypto); `convex/http.ts`: `/automation/overdue`, `/automation/claim`, `/automation/events` (signed, scoped, fail-closed)
-- `convex/migrations.ts`: `backfill` rebuilds the derived data (counters, borrower rows, names, search text) after a schema change
-- `app/(app)/<page>/`: `page.tsx` reads the data and lays the page out; `_components/` holds the parts only that page uses, `_lib/` its logic (the dashboard summary, a borrower's history). The `_` folders are private, never routes · `proxy.ts`: Clerk route protection
-- `components/ui/`: the UI kit, one file per part with no data of its own (Timeline, ActivityList, TablePage and TableRow, Facts, Person, status chips, Drawer, Select, Calendar, Pager) · `components/`: shared parts that know the app (`LoanBoard`, `LoanThread`, `ToolDrawerHead`, charts, forms) · `lib/`: plain helpers (`dates.ts` wording of dates, `loans.ts` loan and listing states, `format.ts`)
-- `n8n/*.json`: exported workflows (no secrets, no Code-node crypto or env access) · `docker-compose.yml`: n8n (+ optional tunnel)
-- `docs/DECISIONS.md`: every design decision, the trade-offs, and the alternatives
+```
+app/                        Next.js routes (UI only; no backend logic)
+  (landing)                 public/index.html, a static page; its tool search is bundled to public/assets/find.js
+  demo/                     public demo of the dashboard on a snapshot
+  sign-in/                  Clerk sign-in
+  (app)/<page>/             signed-in pages: dashboard, incoming, my-requests, my-listings,
+                            borrowers, tools (Browse), admin
+    page.tsx                reads the data, lays the page out
+    _components/            parts only this page uses (private folder, never a route)
+    _lib/                   this page's logic: dashboard summary, a borrower's history
+  api/public-tools/         cached public search for the landing page
+components/
+  ui/                       UI kit, one file per part, no data of its own: Timeline,
+                            ActivityList, TablePage, Facts, Person, status chips, Drawer,
+                            Select, Calendar, Pager
+  LoanBoard, LoanThread,    shared parts that know loans and tools
+  ToolDrawerHead, charts,
+  ToolForm, RequestForm
+lib/                        plain helpers: dates.ts (wording of dates), loans.ts (states), format.ts
+convex/
+  schema.ts                 users, tools, loans, ties, counters, automationEvents
+  lib/auth.ts               requireViewer / requireAdmin / ownership guards
+  lib/writes.ts             every loan insert and status change, with counters, borrower rows
+                            and the step log in the same transaction
+  lib/limits.ts             per-user rate limits (Convex tables, no Redis)
+  tools.ts loans.ts         listings, borrow requests and their lifecycle
+  users.ts borrowers.ts     profile sync, roles, Trusted Lender, per-borrower notes
+  notify.ts                 signed webhook to n8n with retries
+  automation.ts http.ts     payload builder, overdue query, claim, idempotent recordEvent;
+                            signed HTTP endpoints n8n calls (fail-closed)
+  lib/jwt.ts                HS256 sign/verify (Web Crypto)
+  crons.ts                  scheduled jobs
+  migrations.ts             backfill: rebuilds derived data after a schema change
+  seed.ts                   sample accounts and every loan state (internal, CLI only)
+n8n/                        exported workflows: notifications, overdue reminders, error handler
+docker-compose.yml          n8n (+ optional tunnel)
+scripts/                    landing search bundle, signing self-test
+docs/                       DECISIONS.md (design decisions and trade-offs), MANUAL-TESTS.md,
+                            screenshots
+proxy.ts                    Clerk route protection (Next.js 16's middleware)
+```
 
 ## Local setup
 
